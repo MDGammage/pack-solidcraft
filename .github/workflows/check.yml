@@ -1,0 +1,12 @@
+# pack-solidcraft's check: the tests, on the organization's own runners (the repository is private).
+name: check
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  test:
+    runs-on: [self-hosted, fast]
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s tests -t . -v
