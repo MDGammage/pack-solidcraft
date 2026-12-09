@@ -28,6 +28,12 @@ product until a new tag is pinned.
 5. **A count of 0 is not a pass.** Read an `inspect.interference` result with `sc-check-interference <results.json>
    <what>` (or `solidcraft_pack.interference.problems`): pairs SolidCraft could not work out, pairs past its time
    budget and truncated results all fail.
+6. **Anything that moves gets a sweep, in tiers** (`solidcraft_pack.sweep`; Michael 2026-12-09). A stage, a feeder,
+   a lift or a swinging arm is driven through a pose grid and checked with `inspect.clearance` at each pose. `quick`
+   (home, each axis at both travel limits, a few named extremes) runs on every pull request that touches the model
+   or its motion, and fails fast on a new collision; `cached` runs the full grid asking only about changed bodies;
+   `full` (no cache) is what a release needs, for that exact model (`sweep.stamp`, `sweep.model_hash`). The product
+   supplies its build, joints, grids and keep-outs; the engine supplies the run, the cache and the compare.
 
 ## Use
 
