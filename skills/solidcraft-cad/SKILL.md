@@ -12,9 +12,12 @@ product until a new tag is pinned.
 
 ## Rules
 
-1. **Pin the CLI.** A product's committed models are built with one `solidcraft-cli` version, named in the product
-   (MCS and camdi-lab: 0.53.0). `solidcraft_pack.cli.check(version)` refuses any other. On hal a pinned version can
-   sit beside a newer default as `solidcraft-cli-<version>`; `$SOLIDCRAFT_CLI` overrides both.
+1. **The pack pins the CLI.** Every product's committed models are built with the one `solidcraft-cli` version this
+   pack names (`solidcraft_pack.release.VERSION`, also `cli.VERSION`), with its release digest. A product takes a new
+   CLI by bumping its pack pin; the rebuild in that PR shows whether its models changed. CI installs it with
+   `sc-install --github-env` (digest checked; sets `SOLIDCRAFT_CLI` and `SOLIDCRAFT_VERSION`). `cli.check()` refuses
+   any other version. On hal a pinned version can sit beside a newer default as `solidcraft-cli-<version>`;
+   `$SOLIDCRAFT_CLI` overrides both. Never write the version into a product.
 2. **Mesh on the CPU.** Every run through `solidcraft_pack.cli` sets `SOLIDCRAFT_GPU=cpu`. With a GPU (hal) the CLI
    meshed bodies differently from a machine without one, so the same script gave different bytes in CI.
 3. **Save through `cli.build`.** It saves the design under its own name in a fresh folder, makes it stable and moves
@@ -32,13 +35,13 @@ product until a new tag is pinned.
 ```python
 from solidcraft_pack import cli, stable, interference
 
-CLI_VERSION = "0.53.0"
-cli.build(CLI_VERSION, "model.json", outs=["model.step", "model.3mf"], save="model.solidcraft")
-cli.snapshot(CLI_VERSION, "renders/iso.png", design="model.solidcraft", view="iso", extra=["--no-grid"])
-bodies = cli.evaluate(CLI_VERSION, "model.solidcraft")      # eval's JSON text
+cli.build(cli.VERSION, "model.json", outs=["model.step", "model.3mf"], save="model.solidcraft")
+cli.snapshot(cli.VERSION, "renders/iso.png", design="model.solidcraft", view="iso", extra=["--no-grid"])
+bodies = cli.evaluate(cli.VERSION, "model.solidcraft")      # eval's JSON text
 ```
 
 ```bash
+sc-install --github-env                                       # in a GitHub job: the pack's CLI, digest checked
 solidcraft-cli run build.json --results --json-out "$tmp/results.json" --quiet
 sc-check-interference "$tmp/results.json" "the closed box"   # exit 1 on any problem
 sc-stable-save model.solidcraft                               # a design saved some other way

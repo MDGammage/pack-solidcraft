@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Install the solidcraft-cli release this pack pins (pack-solidcraft).
+
+    sc-install [--dest DIR] [--github-env] [--source URL_OR_FILE]
+    sc-install --version
+
+Installs into DIR (default $RUNNER_TEMP, else ~/.local/share/solidcraft) once, checks the release's digest, and
+prints the CLI's path. With --github-env, in a GitHub job, it also sets SOLIDCRAFT_CLI and SOLIDCRAFT_VERSION for the
+steps after it and puts the CLI's bin/ on PATH. $GH_TOKEN lets it fall back to the REST API when the download URL
+fails. --version prints the pinned version and nothing else (for a cache key).
+"""
+import argparse
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "python"))
+from solidcraft_pack import release  # noqa: E402
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description="Install the solidcraft-cli this pack pins.")
+    ap.add_argument("--dest")
+    ap.add_argument("--github-env", action="store_true")
+    ap.add_argument("--source")
+    ap.add_argument("--version", action="store_true")
+    a = ap.parse_args(argv)
+    if a.version:
+        print(release.VERSION)
+        return 0
+    dest = a.dest or os.environ.get("RUNNER_TEMP") or os.path.expanduser("~/.local/share/solidcraft")
+    try:
+        cli = release.install(os.path.abspath(dest), source=a.source, token=os.environ.get("GH_TOKEN"))
+    except (OSError, release.ReleaseError) as e:
+        print("sc-install: %s" % e, file=sys.stderr)
+        return 1
+    if a.github_env:
+        env, path = os.environ.get("GITHUB_ENV"), os.environ.get("GITHUB_PATH")
+        if not env or not path:
+            print("sc-install: --github-env outside a GitHub job (no GITHUB_ENV or GITHUB_PATH)", file=sys.stderr)
+            return 2
+        with open(env, "a") as f:
+            f.write("SOLIDCRAFT_CLI=%s\nSOLIDCRAFT_VERSION=%s\n" % (cli, release.VERSION))
+        with open(path, "a") as f:
+            f.write(os.path.dirname(cli) + "\n")
+    print(cli)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -10,4 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # SC_INSTALL_NETWORK: also download the pinned release and check its digest and --version.
       - run: python3 -m unittest discover -s tests -t . -v
+        env:
+          SC_INSTALL_NETWORK: "1"
