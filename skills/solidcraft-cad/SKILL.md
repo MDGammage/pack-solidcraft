@@ -24,8 +24,7 @@ product until a new tag is pinned.
    it into place: no `.bak` is left and a failed run keeps the old design.
 4. **Stable saves drop the cache** (`stable.DROP_CACHE`, the default, Michael 2026-12-08). The cached model holds
    build times and is written or not depending on a background check; without it git holds the design's history,
-   and SolidCraft rebuilds the model when the design is opened. `stable.ZERO_TIMINGS` exists only for camdi-lab's
-   committed model until it moves; do not choose it for anything new.
+   and SolidCraft rebuilds the model when the design is opened. It is the only method.
 5. **A count of 0 is not a pass.** Read an `inspect.interference` result with `sc-check-interference <results.json>
    <what>` (or `solidcraft_pack.interference.problems`): pairs SolidCraft could not work out, pairs past its time
    budget and truncated results all fail.

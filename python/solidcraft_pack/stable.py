@@ -2,27 +2,19 @@
 
 A .solidcraft file is a zip. solidcraft-cli writes, beside the design's history, a cache of the evaluated model
 (cache/model.json, cache/bodies.bin). The cache records each feature's build time ("ms"), and whether it is written
-at all depends on a background check, so two saves of one script differ. Two ways to make them the same:
+at all depends on a background check, so two saves of one script differ. So the cache is left out (DROP_CACHE, MCS's
+cad/3d/sclib.py way, the one method since Michael's choice of 2026-12-08): git holds the history and not the bodies
+(0.53.0's cache made MCS's nine designs 28 MB), and a design opened without it rebuilds from its timeline. camdi-lab's
+old way (keep the cache, every build time set to 0) left the pack in v0.3.0, once camdi-lab had moved.
 
-- DROP_CACHE (MCS's, cad/3d/sclib.py): leave the cache out. git holds the history and not the bodies (0.53.0's cache
-  made MCS's nine designs 28 MB); a design opened without it rebuilds from its timeline. The chosen way (Michael,
-  2026-12-08).
-- ZERO_TIMINGS (camdi-lab's, model/gen_model.py): keep the cache, set every "ms" to 0, and store cache/model.json
-  uncompressed so the bytes do not hang on the machine's zlib. Kept so camdi-lab's committed model does not change
-  when it moves to this pack; it moves to DROP_CACHE in a change of its own, and then this mode goes.
-
-Both rewrite the zip by hand: every other entry keeps the CLI's compressed bytes and its date, so nothing hangs on the
-zip library either. A design with nothing to change is left alone.
+The zip is rewritten by hand: every other entry keeps the CLI's compressed bytes and its date, so nothing hangs on the
+zip library. A design with nothing to change is left alone.
 """
-import re
 import struct
 import zipfile
-import zlib
 
 DROP_CACHE = "drop-cache"
-ZERO_TIMINGS = "zero-timings"
 CACHE = ("cache/model.json", "cache/bodies.bin")
-_MS = re.compile(rb'"ms":-?[0-9][0-9.eE+-]*')
 
 
 class StableSaveError(Exception):
@@ -60,30 +52,15 @@ def _raw(data, i, path):
 
 
 def stable_save(path, mode=DROP_CACHE):
-    """Rewrite the saved design at path in place. Returns True when it changed the file."""
-    if mode not in (DROP_CACHE, ZERO_TIMINGS):
-        raise ValueError("mode must be %r or %r, not %r" % (DROP_CACHE, ZERO_TIMINGS, mode))
+    """Rewrite the saved design at path in place, its cached model left out. Returns True when it changed the file."""
+    if mode != DROP_CACHE:
+        raise ValueError("mode must be %r, not %r" % (DROP_CACHE, mode))
     with open(path, "rb") as f:
         data = f.read()
     with zipfile.ZipFile(path) as z:
         infos = z.infolist()
-        model = z.read("cache/model.json") if "cache/model.json" in z.namelist() else None
-    if mode == DROP_CACHE:
-        keep = [i for i in infos if i.filename not in CACHE]
-        if len(keep) == len(infos):
-            return False
-        _rewrite(path, data, [(i, _raw(data, i, path), i.compress_type, i.CRC, i.file_size) for i in keep])
-        return True
-    if model is None:
+    keep = [i for i in infos if i.filename not in CACHE]
+    if len(keep) == len(infos):
         return False
-    fixed = _MS.sub(b'"ms":0', model)
-    if fixed == model:
-        return False
-    entries = []
-    for i in infos:
-        if i.filename == "cache/model.json":
-            entries.append((i, fixed, zipfile.ZIP_STORED, zlib.crc32(fixed), len(fixed)))
-        else:
-            entries.append((i, _raw(data, i, path), i.compress_type, i.CRC, i.file_size))
-    _rewrite(path, data, entries)
+    _rewrite(path, data, [(i, _raw(data, i, path), i.compress_type, i.CRC, i.file_size) for i in keep])
     return True

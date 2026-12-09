@@ -104,12 +104,6 @@ class Cli(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.tmp)), ["log", "model.json", "model.solidcraft", "model.step",
                                                         "solidcraft-cli"])
 
-    def test_build_can_keep_the_cache_with_zero_timings(self):
-        design = os.path.join(self.tmp, "model.solidcraft")
-        cli.build("0.53.0", self.script, save=design, mode=stable.ZERO_TIMINGS)
-        with zipfile.ZipFile(design) as z:
-            self.assertEqual(z.read("cache/model.json"), b'{"ms":0}')
-
     def test_a_failed_run_keeps_the_old_design(self):
         design = os.path.join(self.tmp, "model.solidcraft")
         with open(design, "w") as f:

@@ -8,4 +8,4 @@
 - release: the solidcraft-cli version the pack pins, its digest, and install().
 - interference: read an inspect.interference result and say why it does not pass.
 """
-__version__ = "0.2.0"
+__version__ = "0.3.0"
