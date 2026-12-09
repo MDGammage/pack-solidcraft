@@ -1,4 +1,5 @@
-# pack-solidcraft's check: the tests, on the organization's own runners (the repository is private).
+# pack-solidcraft's check: the tests, on GitHub's hosted runners. The repository is public, so it never
+# runs on the organization's own runners, where a pull request from a fork could run its code.
 name: check
 on:
   pull_request:
@@ -6,7 +7,7 @@ on:
     branches: [main]
 jobs:
   test:
-    runs-on: [self-hosted, fast]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m unittest discover -s tests -t . -v
