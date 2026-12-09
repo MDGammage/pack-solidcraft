@@ -1,7 +1,7 @@
 """solidcraft-cli, pinned and run the same way on every machine.
 
-A product pins the CLI version its committed models were built with (each product keeps its own pin: MCS's and the
-lab's say 0.53.0). find() takes $SOLIDCRAFT_CLI, else `solidcraft-cli-<version>` on PATH (how hal keeps a pinned
+The CLI version is the pack's (release.VERSION, also cli.VERSION): a product takes a new CLI by bumping its pack
+pin. A version passed in must be that one or a product's own older pin while it moves; None means the pack's. find() takes $SOLIDCRAFT_CLI, else `solidcraft-cli-<version>` on PATH (how hal keeps a pinned
 version beside a newer default), else `solidcraft-cli`. Every run sets SOLIDCRAFT_GPU=cpu: with a GPU (hal) the CLI
 meshed a body differently from a machine without one (CI's runner), so the same script gave different bytes.
 """
@@ -10,14 +10,17 @@ import shutil
 import subprocess
 import tempfile
 
-from . import stable
+from . import release, stable
+
+VERSION = release.VERSION
 
 
 class CliError(Exception):
     pass
 
 
-def find(version):
+def find(version=None):
+    version = version or VERSION
     return os.environ.get("SOLIDCRAFT_CLI") or shutil.which("solidcraft-cli-" + version) or "solidcraft-cli"
 
 
@@ -25,8 +28,9 @@ def _env():
     return dict(os.environ, SOLIDCRAFT_GPU="cpu")
 
 
-def check(version, cli=None):
+def check(version=None, cli=None):
     """The CLI's path, once its --version names exactly the pinned version; CliError otherwise."""
+    version = version or VERSION
     cli = cli or find(version)
     try:
         out = subprocess.run([cli, "--version"], capture_output=True, text=True, check=True).stdout
