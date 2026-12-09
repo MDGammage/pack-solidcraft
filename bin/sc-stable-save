@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Make saved .solidcraft designs the same bytes for the same script (pack-solidcraft).
 
-    sc-stable-save [--zero-timings] <design.solidcraft>...
+    sc-stable-save <design.solidcraft>...
 
-By default the cached model is left out (the chosen way); --zero-timings keeps it with every build time set to 0
-(camdi-lab's way, until it moves).
+The cached model is left out of each design.
 """
 import os
 import sys
@@ -14,13 +13,10 @@ from solidcraft_pack import stable  # noqa: E402
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    mode = stable.DROP_CACHE
-    if args[:1] == ["--zero-timings"]:
-        mode, args = stable.ZERO_TIMINGS, args[1:]
     if not args or any(a.startswith("-") for a in args):
         sys.exit(__doc__)
     try:
         for a in args:
-            print(("rewrote " if stable.stable_save(a, mode) else "unchanged ") + a)
+            print(("rewrote " if stable.stable_save(a) else "unchanged ") + a)
     except (OSError, stable.StableSaveError) as e:
         sys.exit("sc-stable-save: %s" % e)
