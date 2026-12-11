@@ -36,7 +36,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 FULL = "full"                         # a call issued whole, as a sweep issued every call before the cache
 PAIR_LISTS = ("overlaps", "near", "unchecked")
@@ -186,12 +186,35 @@ def deal(work, jobs, chunk_poses):
 def run_pool(machine, chunks, jobs, run_one):
     """Each chunk's commands after the machine build, each its own solidcraft-cli process, at most
     `jobs` side by side. Yields (chunk index, (data, wall)) as each chunk returns. `run_one(commands)`
-    runs one process."""
-    ex = ThreadPoolExecutor(max_workers=max(1, min(jobs, len(chunks))))
+    runs one process.
+
+    A chunk is submitted only when a worker is free, and its future is let go once its result is
+    yielded, so the pool holds at most `jobs` scripts and no result the caller has had. Submitting
+    every chunk at once kept every finished future, and with it every chunk's raw result, until the
+    last chunk returned: MCS's 3147-pose full sweep grew its parent past 6 GB and ran its container
+    out of memory twice (runs 48475931299 and 48564570443, 2026-12-10)."""
+    n = max(1, min(jobs, len(chunks)))
+    ex = ThreadPoolExecutor(max_workers=n)
+    todo, live = iter(enumerate(chunks)), {}
+
+    def submit():
+        for k, cmds in todo:
+            live[ex.submit(run_one, machine + cmds)] = k
+            if len(live) >= n:
+                return
+
     try:
-        futs = {ex.submit(run_one, machine + cmds): k for k, cmds in enumerate(chunks)}
-        for f in as_completed(futs):
-            yield futs[f], f.result()
+        submit()
+        while live:
+            done, _ = wait(live, return_when=FIRST_COMPLETED)
+            for f in done:
+                k = live.pop(f)
+                got = f.result()
+                del f
+                yield k, got
+                del got
+            done = None
+            submit()
     finally:
         ex.shutdown(wait=True, cancel_futures=True)
 
