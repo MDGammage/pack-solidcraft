@@ -189,6 +189,57 @@ class CacheFiles(unittest.TestCase):
         self.assertEqual(other.load(p), {})     # a file whose pose differs is not read
 
 
+class Pool(unittest.TestCase):
+    """run_pool(): every chunk run once, at most `jobs` at a time, and no result kept once yielded."""
+
+    def test_every_chunk_once_and_never_more_than_jobs_at_once(self):
+        import threading
+        import time
+        lock, now, most, seen = threading.Lock(), [0], [0], []
+
+        def run_one(cmds):
+            with lock:
+                now[0] += 1
+                most[0] = max(most[0], now[0])
+            time.sleep(0.01)
+            with lock:
+                now[0] -= 1
+            return {"results": list(cmds)}, 0.0
+
+        chunks = [[k] for k in range(9)]
+        for k, (data, _) in sweep.run_pool(["m"], chunks, 3, run_one):
+            seen.append(k)
+            self.assertEqual(data["results"], ["m", k])
+        self.assertEqual(sorted(seen), list(range(9)))
+        self.assertLessEqual(most[0], 3)
+
+    def test_a_yielded_result_is_not_held_by_the_pool(self):
+        # 2026-12-10: the pool kept every finished future, so MCS's full sweep held every chunk's
+        # raw result to the end and ran out of memory. A result the caller lets go must be freed.
+        import gc
+        import weakref
+
+        class Result(dict):
+            pass
+
+        refs = []
+
+        def run_one(cmds):
+            r = Result(results=list(cmds))
+            refs.append(weakref.ref(r))
+            return r, 0.0
+
+        pool = sweep.run_pool([], [[k] for k in range(6)], 2, run_one)
+        for n, (k, data) in enumerate(pool):
+            del data
+            if n == 3:
+                gc.collect()
+                self.assertTrue(sum(r() is not None for r in refs[:3]) <= 1,
+                                "results already yielded are still held: %d" % sum(r() is not None for r in refs))
+        gc.collect()
+        self.assertEqual([r() for r in refs], [None] * 6)
+
+
 class Sweep(unittest.TestCase):
     """sweep(): every call filed in order, and each pose's records saved for the next run, which asks nothing."""
 
