@@ -9,4 +9,4 @@
 - interference: read an inspect.interference result and say why it does not pass.
 - sweep: drive a model's joints through a pose grid and check clearance at each pose, in quick, cached and full tiers.
 """
-__version__ = "0.4.1"
+__version__ = "0.4.2"
