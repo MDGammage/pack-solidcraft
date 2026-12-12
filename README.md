@@ -26,7 +26,7 @@ A product pins it in `.jig/config.toml`:
 
 ```toml
 [packs]
-solidcraft = "v0.4.1"
+solidcraft = "v0.4.2"
 ```
 
 Versions are tags `vX.Y.Z`. A tag is never moved.

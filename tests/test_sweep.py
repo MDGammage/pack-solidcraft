@@ -240,6 +240,60 @@ class Pool(unittest.TestCase):
         self.assertEqual([r() for r in refs], [None] * 6)
 
 
+    def test_a_chunk_short_of_memory_runs_again_on_one_fewer_worker(self):
+        # 2026-12-12: MCS's release sweep died three times at 92 to 97 % because one solidcraft-cli
+        # found 239 MiB free against the 256 it needs, and run() ended the whole sweep.
+        import threading
+        import time
+        lock, now, most, calls = threading.Lock(), [0], [], []
+
+        def run_one(cmds):
+            k = cmds[-1]
+            with lock:
+                calls.append(k)
+                now[0] += 1
+                tries = calls.count(k)
+            try:
+                time.sleep(0.01)
+                if k == 2 and tries == 1:
+                    raise sweep.MemoryShort("not enough available memory")
+                with lock:
+                    most.append((len(calls), now[0]))
+                return {"results": list(cmds)}, 0.0
+            finally:
+                with lock:
+                    now[0] -= 1
+
+        seen = [k for k, _ in sweep.run_pool(["m"], [[k] for k in range(8)], 3, run_one)]
+        self.assertEqual(sorted(seen), list(range(8)))
+        self.assertEqual(calls.count(2), 2)
+        after = [n for at, n in most if at > calls.index(2) + 3]
+        self.assertTrue(after and max(after) <= 2, "still %s at once after the shortfall" % after)
+
+    def test_a_chunk_short_of_memory_on_one_worker_ends_the_sweep(self):
+        def run_one(cmds):
+            raise sweep.MemoryShort("not enough available memory")
+
+        with self.assertRaises(SystemExit) as e:
+            list(sweep.run_pool([], [[0], [1]], 2, run_one))
+        self.assertIn("one worker", str(e.exception.code))
+
+    def test_run_names_a_memory_shortfall_and_exits_on_anything_else(self):
+        import stat
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        cli = os.path.join(d, "cli")
+        for text, kind in (("error: step 3 (inspect.clearance): invalid parameters for `inspect.clearance`: "
+                            "not enough available memory (239 MiB available, need at least 256 MiB)",
+                            sweep.MemoryShort),
+                           ("error: step 3: no such body", SystemExit)):
+            with open(cli, "w") as f:
+                f.write("#!/bin/sh\necho '%s' >&2\nexit 1\n" % text.replace("`", ""))
+            os.chmod(cli, os.stat(cli).st_mode | stat.S_IEXEC)
+            with self.assertRaises(kind):
+                sweep.run(cli, [{"command": "x"}], d)
+
+
 class Sweep(unittest.TestCase):
     """sweep(): every call filed in order, and each pose's records saved for the next run, which asks nothing."""
 

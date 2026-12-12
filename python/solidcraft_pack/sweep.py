@@ -9,7 +9,7 @@ by the hash of every body a call names (so a rerun asks only about what changed)
 
     steps, grid values           steps(lo, hi, step)
     reach pruning                gap, sweep_box, reach, beyond
-    the script and the run       drive_script, run, deal, run_pool
+    the script and the run       drive_script, run, MemoryShort, deal, run_pool
     the result cache             tidy, Cache, record, changed, plan_call, merge_call, settle, sweep
     brackets                     bracket_fresh, bracket_key
     two reports of one model     untimed, differences, compare
@@ -156,6 +156,15 @@ def drive_script(poses, work, axes, joint_name):
     return cmds, plan
 
 
+MEMORY_SHORT = "not enough available memory"
+
+
+class MemoryShort(Exception):
+    """solidcraft-cli refused a step because the machine was short of memory at that moment
+    (0.53.0: "not enough available memory (239 MiB available, need at least 256 MiB)"). The same
+    chunk can run again once fewer processes share the machine: run_pool() does that."""
+
+
 def run(cli, commands, cwd, prefix="sweep-"):
     """Run the script once through solidcraft-cli `cli` in `cwd`; its results and timings, and the wall time."""
     with tempfile.TemporaryDirectory(prefix=prefix) as tmp:
@@ -167,7 +176,10 @@ def run(cli, commands, cwd, prefix="sweep-"):
                             "--json-out", out], capture_output=True, text=True, cwd=cwd)
         wall = time.time() - t0
         if r.returncode != 0:
-            sys.exit("solidcraft-cli run failed:\n%s%s" % (r.stdout[-3000:], r.stderr[-3000:]))
+            text = "solidcraft-cli run failed:\n%s%s" % (r.stdout[-3000:], r.stderr[-3000:])
+            if MEMORY_SHORT in r.stdout or MEMORY_SHORT in r.stderr:
+                raise MemoryShort(text)
+            sys.exit(text)
         with open(out, encoding="utf-8") as f:
             data = json.load(f)
     if len(data.get("results", [])) != len(commands):
@@ -192,16 +204,25 @@ def run_pool(machine, chunks, jobs, run_one):
     yielded, so the pool holds at most `jobs` scripts and no result the caller has had. Submitting
     every chunk at once kept every finished future, and with it every chunk's raw result, until the
     last chunk returned: MCS's 3147-pose full sweep grew its parent past 6 GB and ran its container
-    out of memory twice (runs 48475931299 and 48564570443, 2026-12-10)."""
+    out of memory twice (runs 48475931299 and 48564570443, 2026-12-10).
+
+    A chunk that raises MemoryShort goes back to the front of the queue and the pool runs one
+    worker fewer from then on; it ends the sweep only when it is short of memory with one worker
+    left. Before this, one process finding 239 MiB free against the 256 it needs threw away a
+    15-hour release sweep at 97 % (MCS run 48792712258, 2026-12-12, and twice before it)."""
     n = max(1, min(jobs, len(chunks)))
     ex = ThreadPoolExecutor(max_workers=n)
-    todo, live = iter(enumerate(chunks)), {}
+    todo, live, again = iter(enumerate(chunks)), {}, []
 
     def submit():
-        for k, cmds in todo:
-            live[ex.submit(run_one, machine + cmds)] = k
-            if len(live) >= n:
-                return
+        while len(live) < n:
+            if again:
+                k = again.pop(0)
+            else:
+                k = next(todo, (None, None))[0]
+                if k is None:
+                    return
+            live[ex.submit(run_one, machine + chunks[k])] = k
 
     try:
         submit()
@@ -209,8 +230,18 @@ def run_pool(machine, chunks, jobs, run_one):
             done, _ = wait(live, return_when=FIRST_COMPLETED)
             for f in done:
                 k = live.pop(f)
-                got = f.result()
-                del f
+                try:
+                    got = f.result()
+                except MemoryShort as e:
+                    if n == 1:
+                        sys.exit("%s\nchunk %d was short of memory with one worker left" % (e, k))
+                    n -= 1
+                    print("chunk %d was short of memory: running it again, %d workers from now on" % (k, n),
+                          file=sys.stderr, flush=True)
+                    again.append(k)
+                    continue
+                finally:
+                    del f
                 yield k, got
                 del got
             done = None
